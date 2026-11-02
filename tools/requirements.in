@@ -1,0 +1,15 @@
+# Direct dependencies. tools/requirements.txt is generated from this file and
+# carries a hash for every package, direct and transitive, so CI installs
+# exactly the bytes that were reviewed:
+#
+#     pip install pip-tools
+#     pip-compile --generate-hashes --output-file tools/requirements.txt tools/requirements.in
+#
+# The app repository has the same two files. Regenerate both from the same
+# requirements.in in the same session; its check_tool_deps.py fails CI when the
+# pinned versions differ.
+#
+# cryptography must stay at 44.0.0 or newer. Only Ed25519PrivateKey,
+# Ed25519PublicKey, sign and verify are used.
+jsonschema==4.23.0
+cryptography==50.0.0
