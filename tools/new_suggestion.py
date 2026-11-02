@@ -1,19 +1,15 @@
 #!/usr/bin/env python3
 """
 ===============================================================================
- new_suggestion.py — start a new content file in the right place
+ new_suggestion.py: start a new content file in the right place
 ===============================================================================
 
  WHAT THIS DOES
- Creates a correctly-named, correctly-located JSON file, pre-filled with one
- placeholder suggestion. Fill in the TODOs, run the validator, and open a pull
- request.
-
- WHY IT EXISTS
- Content lives in a specific folder structure, and app files must be named after
- their package id. Getting either wrong means the validator rejects the file —
- a frustrating first experience for someone who just wants to share a useful
- tip. This removes that whole class of mistake.
+ Creates a correctly named and located JSON file, pre-filled with one
+ placeholder suggestion. App files are named after their package id and sit
+ under content/apps/<publisher>/; device files under
+ content/device/<manufacturer>/. Fill in the TODOs, run the validator, open a
+ pull request.
 
  USAGE
      python tools/new_suggestion.py app --publisher meta --package com.whatsapp --name WhatsApp
@@ -44,23 +40,15 @@ FOLDER_SLUG_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
 def text(english):
-    """Every user-facing field is an object keyed by language.
-
-    The catalog is English only, so this always produces one key. The wrapper is
-    kept rather than a bare string so that adding a language later is a schema
-    change rather than a rewrite of every file — see content/schema.
-    """
+    """Every user-facing field is an object keyed by language; the catalog is
+    English only. See content/schema."""
     return {"en": english}
 
 
 def placeholder_suggestion():
-    """One example suggestion with every required field present, so the file
-    validates as soon as the TODOs are replaced with real text.
-
-    The uuid is generated fresh here and should be left alone: it is the
-    permanent identity the app uses to remember what a user has ticked off.
-    The `id` beneath it is just a readable label, and you should rename it.
-    """
+    """One example suggestion with every required field, so the file validates
+    once the TODOs are replaced. The uuid is generated here and never changes
+    after publication; the `id` is a readable label to rename."""
     return {
         "uuid": str(uuid.uuid4()),
         "id": "todo-suggestion-id",
@@ -115,9 +103,9 @@ def build_device_file(args):
     path = CONTENT_DIR / "device" / manufacturer / f"{skin}.json"
     document = {
         "schemaVersion": 1,
-        # osMin / osMax describe the Android versions in which THIS SETTING
-        # exists — not the versions the app runs on. Leave them null unless you
-        # know the setting appeared in, or was removed by, a specific version.
+        # osMin / osMax are the Android API levels in which this setting
+        # exists, unrelated to the app's minSdk. Leave null unless the setting
+        # appeared in, or was removed by, a specific version.
         "target": {"manufacturer": manufacturer, "osMin": None, "osMax": None},
         "suggestions": [placeholder_suggestion()],
     }

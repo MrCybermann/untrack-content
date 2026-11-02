@@ -1,24 +1,18 @@
 #!/usr/bin/env python3
 """
 ===============================================================================
- verify_manifest.py — check the seal, exactly as the app will
+ verify_manifest.py: check the signed manifest, as the app does
 ===============================================================================
 
  WHAT THIS DOES
- The mirror image of build_and_sign_manifest.py. It answers two questions:
+ The counterpart of build_and_sign_manifest.py. Checks that content/index.json
+ was signed by the key in content/pubkey.txt, then that every listed file
+ matches its recorded sha256. The signing job runs it after signing, so a
+ broken signing chain fails CI rather than a phone.
 
-   1. Was content/index.json really signed by the maintainer's key?
-   2. Does every file still match the fingerprint recorded in it?
-
- Either answer being "no" means the catalog has been tampered with or has
- drifted out of sync, and the app would refuse it.
-
- WHY IT EXISTS SEPARATELY
- This is a rehearsal of the check the Android app performs before trusting
- downloaded content. Running it in CI means a broken signing chain is caught on
- our own machines rather than on someone's phone. If you change how signing
- works, change it here too — and if these two files ever disagree, the app will
- side with this one.
+ `bytes_to_sign` must stay byte-identical to the one in
+ build_and_sign_manifest.py, to the app's ContentVerifier.canonicalBytes, and
+ to the app repository's tools/content_source.py.
 
  USAGE
      python tools/verify_manifest.py
@@ -55,11 +49,8 @@ PUBLIC_KEY_PATH = CONTENT_DIR / "pubkey.txt"
 
 
 def bytes_to_sign(manifest):
-    """Rebuild the exact bytes that were signed.
-
-    This must stay identical to the same function in build_and_sign_manifest.py.
-    See the explanation there for why each rule matters.
-    """
+    """Rebuild the exact bytes that were signed. Identical to the function of
+    the same name in build_and_sign_manifest.py."""
     unsigned = {key: value for key, value in manifest.items() if key != "signature"}
     return json.dumps(
         unsigned,
@@ -70,9 +61,7 @@ def bytes_to_sign(manifest):
 
 
 def load_public_key():
-    """The public key can only verify a signature, never create one, so it is
-    safe to publish — which is why it lives in the repository and ships in the
-    app."""
+    """The public key, from UNTRACK_PUBLIC_KEY or content/pubkey.txt."""
     key_base64 = os.environ.get("UNTRACK_PUBLIC_KEY")
 
     if not key_base64 and PUBLIC_KEY_PATH.exists():
@@ -97,7 +86,7 @@ def check_signature(public_key, manifest):
     try:
         public_key.verify(signature, bytes_to_sign(manifest))
     except InvalidSignature:
-        print("✗ Signature INVALID — this manifest was not signed by the expected key.")
+        print("✗ Signature INVALID: this manifest was not signed by the expected key.")
         return False
 
     return True

@@ -1,29 +1,21 @@
 #!/usr/bin/env python3
 """
 ===============================================================================
- check_uuid_stability.py — stop a rename from wiping users' progress
+ check_uuid_stability.py: fail when a published uuid disappears
 ===============================================================================
 
- THE PROBLEM THIS PREVENTS
- Every suggestion has a `uuid` that never changes, and an `id` that is just a
- readable label. The app remembers which suggestions a person has ticked off by
- their uuid.
-
- If a uuid is edited or deleted, the app no longer recognises that suggestion.
- It reappears as new and the person's tick is gone. This produces no error and
- no visible symptom, which is why it is checked automatically.
-
  WHAT THIS DOES
- Compares the uuids in this branch against the uuids on the base branch. If any
- uuid that was published before has vanished, the check fails.
+ Every suggestion has a `uuid` that never changes and an `id` that is a
+ readable label. The app records which suggestions a person has ticked off by
+ uuid, so a uuid that is edited or deleted resets that progress with no error
+ and no visible symptom.
 
- Moving a suggestion between files is fine: the uuid still exists somewhere.
- Renaming an `id` is fine: nothing depends on it. Only losing a uuid is a
- problem.
+ This compares the uuids in the working tree against those on the base ref
+ and fails if a published uuid is missing. Moving a suggestion between files
+ is allowed; renaming an `id` is allowed.
 
  WHEN A REMOVAL IS DELIBERATE
- Sometimes a tip genuinely has to go — a vendor removes the setting entirely.
- In that case, record it in `content/retired.json`:
+ Record it in `content/retired.json`:
 
      {
        "retired": [
@@ -36,9 +28,8 @@
        ]
      }
 
- The check then allows it. Doing it this way means every removal is a visible,
- reviewed decision with a reason attached, rather than a line quietly vanishing
- from a diff.
+ The check then allows it, so every removal is a reviewed decision with a
+ reason attached.
 
  USAGE
      python tools/check_uuid_stability.py                  # compares to origin/main
@@ -70,11 +61,8 @@ CONTENT_GROUPS = ("apps", "device")
 # -----------------------------------------------------------------------------
 
 def git(*args):
-    """Run a git command and return its output, or None if it failed.
-
-    Failures are expected and normal here — for example asking for a branch that
-    doesn't exist yet on a brand-new repository.
-    """
+    """Run a git command and return its output, or None if it failed (for
+    example, a base ref that does not exist yet)."""
     try:
         result = subprocess.run(
             ["git", *args],
@@ -121,8 +109,7 @@ def uuids_from_json(text, source_label):
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
-        # A malformed file on the base branch isn't this script's problem;
-        # validate_content.py reports those.
+        # validate_content.py reports malformed files.
         return found
 
     for suggestion in data.get("suggestions", []):
@@ -196,17 +183,16 @@ def main():
     args = parser.parse_args()
 
     if git("rev-parse", "--git-dir") is None:
-        print("Not a git repository, or git is unavailable — skipping.")
+        print("Not a git repository, or git is unavailable; skipping.")
         return 0
 
     if not base_ref_exists(args.base):
-        # Normal on a brand-new repository, or the very first commit.
-        print(f"Base '{args.base}' not found — nothing to compare against yet. Skipping.")
+        print(f"Base '{args.base}' not found; nothing to compare against yet. Skipping.")
         return 0
 
     published = uuids_on_base_branch(args.base)
     if not published:
-        print(f"No uuids found on '{args.base}' — nothing to protect yet.")
+        print(f"No uuids found on '{args.base}'; nothing to protect yet.")
         return 0
 
     current = uuids_in_working_tree()
@@ -240,7 +226,7 @@ def main():
 
     print(f"✓ All {len(published)} published uuid(s) accounted for.")
     if allowed_removals:
-        print(f"  ({len(allowed_removals)} deliberately retired — see content/retired.json)")
+        print(f"  ({len(allowed_removals)} retired; see content/retired.json)")
     return 0
 
 

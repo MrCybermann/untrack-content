@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/MrCybermann/Untrack/content/schema/suggestion.schema.json",
+  "$id": "https://github.com/MrCybermann/untrack-content/content/schema/suggestion.schema.json",
   "title": "Untrack content file",
   "description": "A content file is either an app file (keyed by package) or a device file (keyed by target manufacturer).",
   "oneOf": [
@@ -9,7 +9,7 @@
   ],
   "$defs": {
     "localizedString": {
-      "description": "Text, keyed by language. English only. The object shape is kept rather than a bare string so that adding a language later is a schema change and a parser change, not a rewrite of every content file. See DESIGN.md on why the catalog is monolingual.",
+      "description": "Text keyed by language. English only; `en` is the only accepted key.",
       "type": "object",
       "required": ["en"],
       "properties": {
@@ -18,7 +18,7 @@
       "additionalProperties": false
     },
     "localizedStringArray": {
-      "description": "An ordered list, keyed by language. English only, for the same reason as localizedString.",
+      "description": "An ordered list keyed by language. English only; `en` is the only accepted key.",
       "type": "object",
       "required": ["en"],
       "properties": {
@@ -28,11 +28,11 @@
     },
     "media": {
       "type": "object",
-      "description": "A visual guide. Animated WebP only, committed under media/ and fingerprinted so the app can verify what it downloads. See media/README.md.",
+      "description": "A visual guide: an animated WebP committed under media/, at most 2 MB, longest edge at most 1440 px, two or more frames. The app verifies the download against sha256 before decoding it. See media/README.md.",
       "required": ["type", "src", "sha256"],
       "properties": {
         "type": {
-          "description": "WebP only. MP4 would mean shipping a video player; GIF is worse than WebP at everything here.",
+          "description": "Always webp.",
           "enum": ["webp"]
         },
         "src": {
@@ -41,7 +41,7 @@
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)+\\.webp$"
         },
         "sha256": {
-          "description": "Fingerprint of the file. The app checks it after downloading. Produced by: shasum -a 256 <file>",
+          "description": "SHA-256 of the file as 64 lowercase hex characters, from: shasum -a 256 <file>. The app checks it after downloading.",
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         },
@@ -54,18 +54,18 @@
       "required": ["uuid", "id", "impact", "category", "audience", "regions", "title", "why", "tradeoffs", "steps"],
       "properties": {
         "uuid": {
-          "description": "Permanent identity. Assigned once and NEVER changed — the app uses it to remember what a user has ticked off. Must be unique across the whole catalog.",
+          "description": "Permanent identity, unique across the whole catalog. The app records completion by it. Never changed once published.",
           "type": "string",
           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         },
         "id": {
-          "description": "Human-readable label, unique within this file. Safe to rename for clarity — nothing depends on it.",
+          "description": "Readable label, unique within this file. Safe to rename; nothing depends on it.",
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9-]*$"
         },
         "impact": { "enum": ["high", "medium", "low"] },
         "category": {
-          "description": "Grouping label. MUST MATCH the Category enum in the app's Submission.kt — the app's suggest-a-tip form can only produce these, so a pull request introducing a new one creates a value no contributor using the app could ever have sent. check_categories.py in the app repository compares the two lists.",
+          "description": "Grouping label. Must match the Category enum in the app's Submission.kt; check_categories.py in the app repository compares the two lists.",
           "enum": [
             "advertising",
             "account-visibility",
@@ -109,7 +109,7 @@
         "icon": {
           "type": "string",
           "minLength": 1,
-          "description": "RESERVED - not read by the app. Setting this has no effect on any screen today; it is kept so the field does not have to be reintroduced when app search grows logos. If you do set it, the file must be committed under media/ at exactly this path: a declaration pointing at a file that is not there is a broken reference inside signed content, and nothing at publish time will catch it. App names and logos are trademarks of their owners and are NOT covered by the content licence - only add one where such identifying use is appropriate."
+          "description": "Reserved; not read by the app today. If set, the file must be committed under media/ at this path (.webp or .png, at most 100 KB). App logos are trademarks of their owners and are not covered by the content licence."
         },
         "lastUpdated": { "type": "string", "format": "date" },
         "suggestions": {
@@ -131,12 +131,12 @@
           "properties": {
             "manufacturer": { "type": "string", "minLength": 1 },
             "osMin": {
-              "description": "Lowest Android API level in which this setting exists. This describes the SETTING, not the app: it is unrelated to the app's minSdk. Use null unless the setting genuinely appeared in a specific version. A value below the app's minSdk simply never filters anything.",
+              "description": "Lowest Android API level in which this setting exists. Describes the setting, not the app's minSdk. Null unless known.",
               "type": ["integer", "null"],
               "minimum": 1
             },
             "osMax": {
-              "description": "Highest Android API level in which this setting still exists, for settings a manufacturer has since removed. Use null if it is still present.",
+              "description": "Highest Android API level in which this setting still exists, for settings a manufacturer has removed. Null if still present.",
               "type": ["integer", "null"],
               "minimum": 1
             }

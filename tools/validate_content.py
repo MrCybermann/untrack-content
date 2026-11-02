@@ -1,38 +1,35 @@
 #!/usr/bin/env python3
 """
 ===============================================================================
- validate_content.py — is every privacy tip in this repository well-formed?
+ validate_content.py: is every privacy tip in this repository well-formed?
 ===============================================================================
 
  WHAT THIS DOES
  Reads every JSON file under content/apps/ and content/device/ and checks it
- follows the rules. Contributors run it before opening a pull request, and CI
- runs it on every change, so a malformed tip can never reach the app.
+ against the rules. Contributors run it before opening a pull request; CI
+ runs it on every change.
 
  WHAT IT CHECKS
-   1. The file matches the JSON Schema (content/schema/suggestion.schema.json),
-      which covers field names and types. Text fields are objects keyed by
-      language and the schema accepts only "en" — the wrapper is kept so adding
-      a language later is a schema change rather than a rewrite of every file.
-      (This said "the both-languages requirement" until Arabic was removed.)
+   1. The file matches content/schema/suggestion.schema.json. Text fields are
+      objects keyed by language; the schema accepts only "en".
    2. The file is in the right folder:
           content/apps/<publisher>/<package-id>.json
           content/device/<manufacturer>/<skin>.json
    3. An app file's name matches the package id inside it.
-   4. No two suggestions in one file share an id, and no two suggestions
-      anywhere in the catalog share a uuid.
-   5. Any committed media or icon is within the size caps.
+   4. No two suggestions in one file share an id, and no two suggestions in
+      the catalog share a uuid.
+   5. Any declared media or icon exists, matches its hash, and is within the
+      size and canvas caps; a guide is animated.
+   6. The catalog is within the limits the app enforces.
 
- TWO IDENTIFIERS, AND WHY
-   uuid  The permanent identity. The app uses it to remember which suggestions
-         a user has ticked off, so it must be unique across the WHOLE catalog
-         and must never change once published. Changing one silently resets
-         that tick for every user.
-   id    A human-readable label, unique only within its own file. It exists to
-         make diffs and reviews readable, and is safe to rename at any time.
+ TWO IDENTIFIERS
+   uuid  Permanent identity. The app records a person's "done" state by it,
+         so it is unique across the whole catalog and never changes once
+         published.
+   id    A readable label, unique within its file. Safe to rename.
 
  HOW TO READ IT
-   - The rules live in the constants at the top.
+   - The rules are the constants at the top.
    - check_*() functions each check one thing and record problems.
    - main() walks the files and calls them.
 
@@ -43,14 +40,8 @@
 ===============================================================================
 """
 
-# Type annotations are not evaluated at runtime, so `tuple[int, int] | None`
-# below works on Python 3.7 upwards rather than 3.10 upwards.
-#
-# WHY THIS MATTERS HERE MORE THAN IT LOOKS
-# CI pins Python 3.12 and a maintainer's machine may ship anything. Modern
-# annotation syntax therefore passes CI and fails locally — which is the wrong
-# way round, because the person it fails for is the one who cannot see why, and
-# the check that was supposed to run before pushing is the thing that broke.
+# Annotations are not evaluated at runtime, so `tuple[int, int] | None` works
+# on Python 3.7 upwards. CI pins 3.12; a contributor's machine may be older.
 from __future__ import annotations
 
 import hashlib
@@ -75,42 +66,24 @@ CONTENT_DIR = REPO_ROOT / "content"
 MEDIA_DIR = REPO_ROOT / "media"
 SCHEMA_PATH = CONTENT_DIR / "schema" / "suggestion.schema.json"
 
-# Biggest a visual guide may be. Guides are animated WebP and nothing else, so
-# there is one number rather than a table. Keeping it small is what stops the
-# app becoming slow to use on a poor connection.
-#
-# Must match MAX_BYTES in the app's MediaStore, which refuses to read further
-# than this when downloading.
+# Largest a visual guide (animated WebP) may be. Must match MAX_BYTES in the
+# app's MediaStore.
 MEDIA_SIZE_LIMIT = 2 * 1024 * 1024
 
-# The longest edge a guide may declare, in pixels.
-#
-# Must match MAX_DECODED_EDGE_PX in the app's GuidePlayer, which samples anything
-# larger down rather than allocating it. Guides are recorded on a phone and shown
-# in a card narrower than a phone screen, so this is already generous; a sensibly
-# recorded guide is a third of it.
+# The longest edge a guide may declare, in pixels. Must match
+# MAX_DECODED_EDGE_PX in the app's GuidePlayer, which samples anything larger
+# down.
 MEDIA_MAX_EDGE_PX = 1440
 
 ICON_SIZE_LIMIT = 100 * 1024  # 100 KB
 ICON_EXTENSIONS = {".webp", ".png"}
 
 # -----------------------------------------------------------------------------
-#  What the app will actually accept
+#  What the app will accept
 #
-#  MUST MATCH ContentLimits IN THE APP'S DownloadedContent.kt. The app repository
-#  runs check_content_limits.py, which fetches these numbers and fails if the two
-#  sets disagree.
-#
-#  WHY THE PUBLISHER ENFORCES THE CONSUMER'S LIMITS
-#  It did not, and that is a strange gap to leave: this repository could publish,
-#  sign and serve a catalog that every phone then refuses. The signature would be
-#  valid, CI green, the CDN correct — and the app would fall back to its bundled
-#  copy and quietly stop receiving tips.
-#
-#  Failing here instead turns a silent field failure into a red pull request,
-#  which is the difference between finding out now and finding out from a user.
-#
-#  These are ceilings, not targets. See --headroom for how close the catalog is.
+#  Must match ContentLimits in the app's DownloadedContent.kt; the app
+#  repository's check_content_limits.py compares them. A catalog over any of
+#  these is refused by every phone. See --headroom for how close the catalog is.
 # -----------------------------------------------------------------------------
 MAX_FILE_BYTES = 512 * 1024
 MAX_MANIFEST_BYTES = 256 * 1024
@@ -122,15 +95,12 @@ MAX_TOTAL_BYTES = 8 * 1024 * 1024
 HEADROOM_WARN_AT = 0.80
 
 # A catalog path becomes part of a URL. The app's isSafeContentPath rejects
-# traversal and control characters but not URL syntax, so `pixel?x.json` passes
-# there and then silently becomes a query string when appended to the CDN base —
-# the wrong file is requested and the hash fails. Constrain it at the source.
+# traversal and control characters but not URL syntax; `pixel?x.json` would
+# become a query string when appended to the CDN base.
 URL_SAFE_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
-# Matches isSafeContentPath in the app's DownloadedContent.kt, which refuses any
-# path longer than this. Applies to media paths too: MediaStore's isSafeMediaPath
-# uses the same bound, and a guide whose path the app rejects is a guide that
-# never loads.
+# Matches isSafeContentPath and isSafeMediaPath in the app, which refuse
+# longer paths.
 MAX_PATH_LENGTH = 200
 
 # Folder names must be lowercase slugs, e.g. "meta", "samsung", "google".
@@ -174,21 +144,12 @@ def check_folder_structure(problems, path):
 def check_schema(problems, validator, path, data):
     """Rule 1: the file must satisfy the JSON Schema.
 
-    WHY THIS IS MORE THAN A LOOP OVER iter_errors
-    The schema's top level is `oneOf: [appFile, deviceFile]`. When a file fails
-    — for any reason, however small — it fails *both* branches, so jsonschema
-    reports one error at the root: "is not valid under any of the given
-    schemas", with the entire document as context.
-
-    For a file with one tip that is merely unhelpful. At nineteen it is four
-    thousand characters of JSON that names neither the suggestion nor the field,
-    and finding the fault means reading the schema and the file side by side.
-    An apostrophe in an id cost exactly that.
-
-    So when the root error is a `oneOf`, this picks the branch the file was
-    obviously *meant* to satisfy — `package` means an app file, `target` means a
-    device one — and reports that branch's errors instead. Those carry a real
-    path: `suggestions/3/id`, not `(top level)`.
+    The schema's top level is `oneOf: [appFile, deviceFile]`, so any failure
+    fails both branches and jsonschema reports one root error with the whole
+    document as context. When that happens, this picks the branch the file
+    was meant to satisfy (`package` means an app file, `target` a device file)
+    and reports that branch's errors, which carry a path such as
+    `suggestions/3/id`.
     """
     errors = sorted(validator.iter_errors(data), key=lambda e: list(e.path))
 
@@ -233,11 +194,7 @@ def check_schema(problems, validator, path, data):
 
 
 def _where(error) -> str:
-    """A readable location, naming the suggestion rather than its index.
-
-    `suggestions/3/id` is findable but requires counting. `suggestion
-    'facebook-limit-location-service' → id` is the thing you search for.
-    """
+    """A readable location: `suggestions[3] -> id` rather than `suggestions/3/id`."""
     parts = list(error.absolute_path)
 
     if len(parts) >= 2 and parts[0] == "suggestions" and isinstance(parts[1], int):
@@ -248,13 +205,8 @@ def _where(error) -> str:
 
 
 def _intended_branch(schema, data):
-    """Which half of the top-level oneOf this file was clearly aiming at.
-
-    Decided on the discriminating field rather than on which branch produces
-    fewer errors: a file with three faults in the app shape should be reported
-    as a broken app file, not compared against the device shape it never
-    resembled.
-    """
+    """Which half of the top-level oneOf this file was aiming at, decided by
+    the discriminating field (`package` or `target`)."""
     defs = schema.get("$defs") or schema.get("definitions") or {}
 
     wanted = "appFile" if "package" in data or "appName" in data else (
@@ -326,31 +278,16 @@ def check_unique_uuids(problems, path, data, uuids_seen_so_far):
             problems.append((
                 path,
                 f"uuid '{suggestion_uuid}' is already used in "
-                f"{first_seen_in.relative_to(REPO_ROOT)} — generate a new one",
+                f"{first_seen_in.relative_to(REPO_ROOT)}; generate a new one",
             ))
         else:
             uuids_seen_so_far[suggestion_uuid] = path
 
 
 def check_icon(problems, path, data):
-    """Rule 5a: a declared app icon must exist, be the right type, and be small.
-
-    WHY EXISTENCE IS CHECKED AND WAS NOT
-    The size check used to read `if icon_path.exists() and ... > LIMIT`, so a
-    declared icon whose file had never been committed passed silently — the
-    guard meant to skip an absent file also skipped the question of whether it
-    should be absent.
-
-    That is not hypothetical. `com.instagram.android.json` declared
-    `meta/com.instagram.android/icon.webp` for months. Nothing had ever
-    committed it, this validator said the file was fine, and the reference was
-    signed into every published manifest. It only surfaced when an external
-    reviewer went looking.
-
-    Guides are checked for existence a few lines below, and always were. The
-    inconsistency is the whole story: two nearly identical rules, one of which
-    happened to be written with a short-circuit and one of which was not.
-    """
+    """Rule 5a: a declared app icon must exist, be WebP or PNG, and be under
+    ICON_SIZE_LIMIT. A declaration without a committed file would be a broken
+    reference inside signed content."""
     icon = data.get("icon")
     if not isinstance(icon, str):
         return
@@ -362,7 +299,7 @@ def check_icon(problems, path, data):
     if not icon_path.exists():
         problems.append((
             path,
-            f"icon '{icon}' is declared but not committed under media/ — "
+            f"icon '{icon}' is declared but not committed under media/; "
             f"expected {icon_path.relative_to(MEDIA_DIR.parent)}. A declaration "
             "pointing at a missing file becomes a broken reference inside signed "
             "content, and nothing downstream will catch it.",
@@ -375,12 +312,8 @@ def check_icon(problems, path, data):
 
 
 def animation_frames(path: Path) -> int:
-    """How many frames a WebP actually contains.
-
-    Parses the RIFF container directly: an animated WebP carries one ANMF chunk
-    per frame. ffprobe is not used because it misreports animated WebP — it
-    described a correct 96-frame file as a single frame of size 0x0.
-    """
+    """How many frames a WebP contains, by counting ANMF chunks in the RIFF
+    container. ffprobe misreports animated WebP and is not used."""
     raw = path.read_bytes()
     if raw[0:4] != b"RIFF" or raw[8:12] != b"WEBP":
         return 0
@@ -399,13 +332,9 @@ def animation_frames(path: Path) -> int:
 def webp_canvas(path: Path) -> tuple[int, int] | None:
     """The declared canvas size of a WebP, or None if it cannot be read.
 
-    Parses the container rather than decoding, because the whole point is to
-    know how large a decode would be *before* doing one.
-
-    Two chunk types carry it. VP8X is the extended header an animated file
-    always has, and stores width-1 and height-1 as 24-bit little-endian. ANMF
-    frame headers use the same encoding for each frame, but the canvas is what
-    a decoder allocates, so VP8X is the one that matters.
+    Read from the VP8X header, which an animated file always has and which
+    stores width-1 and height-1 as 24-bit little-endian. The canvas is what a
+    decoder allocates.
     """
     raw = path.read_bytes()
     if raw[0:4] != b"RIFF" or raw[8:12] != b"WEBP":
@@ -428,22 +357,13 @@ def webp_canvas(path: Path) -> tuple[int, int] | None:
 
 
 def check_os_range(problems, path, data):
-    """Rule 5c: a device entry's osMin must not be above its osMax.
+    """Rule 5c: osMin must not be above osMax.
 
-    WHY THIS IS NOT CAUGHT BY THE SCHEMA
-    Both are optional integers and each is individually valid. Only the
-    *relationship* is wrong, which JSON Schema can express but awkwardly, and
-    which reads far more clearly here.
-
-    WHY IT MATTERS
-    SuggestionMatcher refuses a device entry when the phone's API level is below
-    osMin or above osMax. With osMin above osMax there is no API level that
-    satisfies both, so every suggestion in that entry is silently unreachable on
-    every phone ever made. Nothing else notices: the file is valid, it signs, it
-    publishes, and it shows to nobody.
-
-    A typo produces this, not malice — which is why it is worth a rule rather
-    than a note.
+    Reads `osMin` and `osMax` from each suggestion object. The schema places
+    those fields under the file's `target` object and forbids extra properties
+    on suggestions, so as written this check finds no values and never
+    reports. SuggestionMatcher in the app refuses a device entry whose osMin is
+    above the phone's API level or whose osMax is below it.
     """
     for suggestion in data.get("suggestions", []):
         if not isinstance(suggestion, dict):
@@ -462,26 +382,13 @@ def check_os_range(problems, path, data):
 
 
 def check_media(problems, path, data):
-    """Rule 5b: a declared visual guide must exist, match its hash, and move.
+    """Rule 5b: a declared visual guide must exist under media/, match its
+    sha256, fit the size and canvas caps, and have at least two frames.
 
-    WHY THIS IS STRICTER THAN IT WAS
-    An earlier version allowed a declared guide to be missing, on the theory
-    that it might be hosted elsewhere. It is not: guides live under media/ in
-    this repository, and a suggestion naming one that is not there produces a
-    tip with a permanent blank where the walkthrough should be.
-
-    The hash matters for a different reason. The app downloads guides over the
-    network, and the signing chain only covers the JSON — so the fingerprint
-    recorded here is what lets the app tell a genuine guide from anything else
-    that arrives at that URL. A wrong hash means the app will refuse the file.
-
-    The frame count is the third check and the least obvious. Several encoders —
-    ffmpeg's libwebp_anim among them — silently collapse low-motion recordings
-    into a still image that still carries a .webp extension and passes every
-    other check. A settings walkthrough, which sits motionless between taps, is
-    exactly the kind of footage that triggers it. A guide that is secretly a
-    photograph looks fine in a file listing and shows the reader nothing, so it
-    is caught here rather than discovered on someone's phone.
+    The signing chain covers the JSON only; the sha256 recorded here is what
+    the app checks a downloaded guide against. Some encoders (ffmpeg's
+    libwebp_anim among them) collapse a low-motion recording into a still
+    image with a .webp extension, which the frame count catches.
     """
     for suggestion in data.get("suggestions", []):
         if not isinstance(suggestion, dict):
@@ -494,14 +401,12 @@ def check_media(problems, path, data):
         src = media["src"]
         media_path = MEDIA_DIR / src
 
-        # Same bound as content paths, and the same reason: MediaStore's
-        # isSafeMediaPath refuses anything longer, so an over-long guide path is
-        # published and never fetched.
+        # MediaStore's isSafeMediaPath refuses anything longer.
         if len(src) > MAX_PATH_LENGTH:
             problems.append((
                 path,
                 f"media path '{src[:60]}…' is {len(src)} characters, over the "
-                f"app's {MAX_PATH_LENGTH}-character limit — the app refuses it, "
+                f"app's {MAX_PATH_LENGTH}-character limit; the app refuses it, "
                 "so the guide would never load.",
             ))
 
@@ -526,17 +431,14 @@ def check_media(problems, path, data):
                        f"Declared {declared}, file is {actual}.")
             )
 
-        # A file under the size cap can still declare an enormous canvas — WebP
-        # compresses a flat settings screen extremely well, so 8000 × 8000 fits
-        # in a few hundred kilobytes and becomes 256 MB once decoded. Bytes on
-        # disk and bytes in memory are different questions and only one was
-        # being asked.
+        # A file under the size cap can still declare a canvas that decodes
+        # to hundreds of megabytes.
         canvas = webp_canvas(media_path)
         if canvas is None:
             problems.append((
                 path,
-                f"media '{src}' is not a readable WebP container — no VP8X "
-                "header found. Re-convert it.",
+                f"media '{src}' is not a readable WebP container (no VP8X "
+                "header found). Re-convert it.",
             ))
         else:
             width, height = canvas
@@ -546,14 +448,14 @@ def check_media(problems, path, data):
                     f"media '{src}' is {width}x{height}, and its longest edge is "
                     f"over {MEDIA_MAX_EDGE_PX}px. A guide is a recording of a "
                     "phone screen shown in a card narrower than one, so this is "
-                    "far more pixels than anything will display — and the app "
+                    "far more pixels than anything will display, and the app "
                     "would have to allocate them all to decode it.",
                 ))
 
         frames = animation_frames(media_path)
         if frames < 2:
             problems.append(
-                (path, f"media '{src}' has {frames} animation frame(s) — it is a still "
+                (path, f"media '{src}' has {frames} animation frame(s); it is a still "
                        f"image, not a guide. The encoder collapsed the animation; "
                        f"re-convert it, checking the result plays before committing.")
             )
@@ -564,12 +466,9 @@ def check_media(problems, path, data):
 # -----------------------------------------------------------------------------
 
 def usage(content_files):
-    """Where the catalog currently sits against each of the app's ceilings.
-
-    Returns name -> (actual, limit, unit). The manifest is measured from the
-    file on disk when there is one; before the first publish there is nothing
-    to measure and it is reported as zero.
-    """
+    """Where the catalog sits against each of the app's ceilings, as
+    name -> (actual, limit, unit). The manifest is measured from disk when
+    present, otherwise reported as zero."""
     sizes = [path.stat().st_size for path in content_files]
     manifest = CONTENT_DIR / "index.json"
 
@@ -586,24 +485,17 @@ def usage(content_files):
 
 
 def check_app_limits(problems, content_files):
-    """Rule 6: nothing the app would refuse to load.
-
-    Publishing something the app rejects is the worst shape of failure this
-    repository can produce — everything here looks correct, the signature
-    verifies, and phones silently stop receiving tips because the catalog
-    exceeds a ceiling compiled into the APK.
-    """
+    """Rule 6: nothing the app would refuse to load, and every path is URL-safe."""
     for name, (actual, limit, unit) in usage(content_files).items():
         if actual > limit:
             problems.append((
                 CONTENT_DIR,
-                f"{name}: {actual} {unit}, over the app's limit of {limit} — "
+                f"{name}: {actual} {unit}, over the app's limit of {limit}; "
                 "the app would refuse this catalog and fall back to its "
                 "bundled copy",
             ))
 
-    # Path grammar. The app checks for traversal; it does not check that a name
-    # survives being put in a URL.
+    # Path grammar; the app checks for traversal, not URL syntax.
     for path in content_files:
         relative = path.relative_to(CONTENT_DIR).as_posix()
 
@@ -620,19 +512,15 @@ def check_app_limits(problems, content_files):
                 problems.append((
                     path,
                     f"'{segment}' is not safe in a URL. Use letters, digits, "
-                    "dot, underscore or hyphen — a '?' or '#' here silently "
+                    "dot, underscore or hyphen; a '?' or '#' here silently "
                     "becomes a query string or fragment when the app builds "
                     "the download address, and the wrong file is fetched",
                 ))
 
 
 def report_headroom(content_files):
-    """Print how close each limit is, and say so loudly past the warn level.
-
-    Printed rather than failed. The point is to notice growth with room to act,
-    not to block a pull request for being successful — CI turns the WARNING
-    lines below into an issue, which is what reaches an inbox.
-    """
+    """Print how close each limit is. Never fails; CI turns a WARNING line
+    into an issue."""
     print("\nHeadroom against the app's limits:")
     warned = False
 
@@ -648,7 +536,7 @@ def report_headroom(content_files):
         print(
             f"\nWARNING: a limit is over {HEADROOM_WARN_AT:.0%} used.\n"
             "One file per app is a deliberate choice, so the answer is not a "
-            "bigger number — past a few hundred files the update path issues "
+            "bigger number: past a few hundred files the update path issues "
             "one request per file and becomes slow on a phone. The move is to "
             "group several apps per file, which changes the manifest format "
             "and the app's loader together."

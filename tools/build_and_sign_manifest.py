@@ -1,24 +1,18 @@
 #!/usr/bin/env python3
 """
 ===============================================================================
- build_and_sign_manifest.py — seal the tip catalog so the app can trust it
+ build_and_sign_manifest.py: sign the tip catalog
 ===============================================================================
 
- THE PROBLEM THIS SOLVES
- The app downloads privacy tips from the internet and tells people to change
- settings based on them. If someone could swap that file for their own, they
- could feed harmful "advice" to every user. So the app must be able to prove a
- catalog really came from the maintainer.
+ WHAT THIS DOES
+ Writes content/index.json: every content file with its SHA-256, a version
+ number one higher than the last, a timestamp, and an Ed25519 signature over
+ the whole list. The app verifies that signature against the public key
+ compiled into it before reading any file, so a catalog that was altered in
+ transit or on the CDN is refused. Signing works like a wax seal: the private
+ key is the stamp, the public key is the pattern anyone can check.
 
- THE APPROACH
- Public-key signing, which works like a wax seal on a letter: the maintainer
- holds the stamp (the private key) and everyone can recognise the pattern (the
- public key). Anyone can verify a seal; only the holder of the stamp can produce
- one.
-
- WHAT THIS SCRIPT PRODUCES
- content/index.json — a list of every content file with its fingerprint
- (SHA-256), a version number, and a signature covering the whole list:
+ The manifest has this shape:
 
      {
        "contentVersion": 42,
@@ -27,17 +21,15 @@
        "signature": "ed25519:..."
      }
 
- So one signature protects the list, and each fingerprint protects a file. Change
- any tip and its fingerprint no longer matches; change the list and the
- signature no longer matches.
+ The app's ContentVerifier reads exactly these keys, in this shape; adding a
+ key here breaks verification on every phone.
 
  WHO RUNS IT
- GitHub Actions, automatically, whenever content changes on the main branch.
- You'd only run it by hand while testing.
+ GitHub Actions (release-content.yml), whenever content changes on main. Run
+ it by hand only while testing.
 
  SETUP
- The signing key is read from the environment, never from a file, so it cannot
- be committed by accident:
+ The signing key is read from the environment, never from a file:
 
      export UNTRACK_SIGNING_KEY=<base64 private key from generate_keys.py>
      python tools/build_and_sign_manifest.py
@@ -79,26 +71,22 @@ def find_content_files():
 
 
 def fingerprint(path):
-    """SHA-256 of a file's exact bytes.
-
-    A fingerprint: change one character in the file and this changes completely,
-    so the app can tell whether a downloaded file is the one we signed.
-    """
+    """SHA-256 of a file's bytes, as hex."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def bytes_to_sign(manifest):
-    """Produce the exact bytes that get signed — and later verified.
+    """The exact bytes that get signed and later verified.
 
-    This must match verify_manifest.py and the app's verifier *byte for byte*,
-    or valid signatures would look invalid. Hence the strict rules:
+    Must match verify_manifest.py, the app's ContentVerifier.canonicalBytes and
+    the app repository's tools/content_source.py byte for byte:
 
-      - drop the "signature" field (it can't cover itself)
-      - sort the keys, so ordering can never differ between tools
-      - no spaces between items, so formatting can never differ
-      - UTF-8, so non-English text is encoded identically everywhere
+      - the "signature" field is dropped
+      - keys are sorted
+      - no whitespace between items
+      - UTF-8
 
-    The order of the "files" list is preserved as-is.
+    The order of the "files" list is preserved.
     """
     unsigned = {key: value for key, value in manifest.items() if key != "signature"}
     return json.dumps(
@@ -114,25 +102,12 @@ class MalformedManifest(RuntimeError):
 
 
 def read_previous_version():
-    """Read the last contentVersion so we can increment it.
+    """The last contentVersion, to be incremented.
 
-    The app uses this number to spot a newer catalog. It only ever goes up,
-    which also means an attacker cannot replay an old catalog as if it were new.
-
-    WHY A MALFORMED MANIFEST IS FATAL RATHER THAN ZERO
-    This used to catch every parse failure and return 0, so the next signed
-    manifest would be version 1. That is the quietest possible outage: signing
-    succeeds, CI is green, the CDN serves a perfectly valid catalog — and every
-    phone already on version 12 refuses it, correctly, because the app only
-    accepts a version strictly higher than the one it has.
-
-    Recovery would mean either publishing twelve times or editing the counter by
-    hand, and the person doing it would first have to work out why a green
-    pipeline was reaching nobody.
-
-    Absent and unreadable are genuinely different questions. Absent means no
-    catalog has ever been published, and 0 is the right answer. Unreadable means
-    something is wrong that a human should look at.
+    The app accepts only a version strictly higher than the one it has, so the
+    counter only goes up. An absent manifest means nothing has been published
+    and 0 is correct. An unreadable one is fatal: restarting the counter at 1
+    would be a catalog every phone refuses.
     """
     if not MANIFEST_PATH.exists():
         return 0
