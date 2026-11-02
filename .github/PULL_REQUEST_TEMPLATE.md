@@ -1,22 +1,19 @@
-## What does this PR add or change?
+## What does this change?
 
 <!-- e.g. "Adds privacy suggestions for Signal" or "Updates Instagram private-account steps for the new UI" -->
 
 ## Checklist
 
 - [ ] Filename matches the app package id (apps) or a manufacturer slug (device)
-- [ ] Every user-facing field is filled in — the catalog is English only
-- [ ] `impact` is set honestly (high / medium / low)
-- [ ] Steps verified against the **current** app or OS version
-- [ ] `why` says what changes, not why someone should feel bad
-- [ ] Trade-offs described honestly
-- [ ] Media (if any) recorded on a clean profile with no personal information, animated WebP, and checked that it actually plays
-- [ ] Ran `python3 tools/validate_content.py` locally with no errors
-- [ ] I did **not** edit `content/index.json` — it is generated and signed on merge
+- [ ] Every text field is filled in, in English
+- [ ] `impact` reflects how much data the setting affects
+- [ ] Steps verified against the current app or OS version
+- [ ] Trade-offs stated
+- [ ] Guide, if any: recorded on a profile with no personal information, animated WebP, plays when opened, `sha256` recorded
+- [ ] `python3 tools/validate_content.py` passes
+- [ ] `python3 tools/check_uuid_stability.py --base origin/main` passes
+- [ ] `content/index.json` is untouched
 
 ## Notes for the maintainer
 
-<!--
-  Anything to flag — a step you could not verify, a setting that looked
-  different on your device, or a uuid you had to change and why.
--->
+<!-- A step you could not verify, a setting that looked different on your device, a uuid you changed and why. -->

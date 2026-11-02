@@ -6,11 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping. You don't need to know how to code — just fill in what you know.
+        Fill in what you know. A maintainer reviews every tip before it reaches users and fills in anything left blank, including the identifiers each suggestion needs.
 
-        A maintainer reviews every tip before it reaches users, and will fill in anything you leave blank (including the identifiers each suggestion needs — you don't have to worry about those).
-
-        **Please don't include personal information** (your own or anyone else's) — this issue is public.
+        This issue is public. Please don't include personal information, your own or anyone else's.
 
   - type: dropdown
     id: target-type
@@ -109,16 +107,6 @@ body:
     attributes:
       label: Official source (optional)
       description: A link to the vendor's own help page backing these steps.
-    validations:
-      required: false
-
-  - type: textarea
-    id: arabic
-    attributes:
-      label: Arabic translation (optional)
-      description: >
-        Published tips need both English and Arabic. If you can provide the Arabic, paste it here —
-        otherwise leave it blank and a maintainer will handle it.
     validations:
       required: false
 

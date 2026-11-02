@@ -1,48 +1,38 @@
 # Contributing a privacy tip
 
-Thank you for helping people protect their privacy. The most valuable
-contribution is a **privacy suggestion** — for a phone or manufacturer, or for a
-specific app. You don't need to know Android development: just how to change a
-privacy setting, and how to describe it clearly.
+A tip is one entry in a JSON file under `content/`. You need to know how to change a privacy setting and how to describe it; no Android development is involved. The maintainer reviews every submission before it is signed and delivered.
 
-## The idea
-
-Every suggestion is a small, structured entry in a JSON file under `content/`.
-The app downloads these, verifies an Ed25519 signature over the whole set, and
-shows them to people.
-
-> **Don't want to touch git?** The **Contribute** tab inside the app submits a
-> tip through a form — no GitHub account needed. Submissions arrive here as
-> issues for review. This page covers the pull-request path, for anyone
-> comfortable editing files directly. Either way, a maintainer reviews every
-> submission before it reaches anyone.
-
-> **Maintainers:** [PUBLISHING.md](PUBLISHING.md) has the full publishing
-> sequence and a debugging guide.
+Two routes exist. The Contribute tab in the app submits a tip through a form and it arrives here as an issue. This page covers the pull-request route.
 
 ## Where files live
 
-Content is organised by **publisher** (apps) and **manufacturer** (device):
-
 ```
-content/apps/<publisher>/<package-id>.json     e.g. content/apps/meta/com.instagram.android.json
-content/device/<manufacturer>/<skin>.json      e.g. content/device/google/pixel.json
+content/apps/<publisher>/<package-id>.json     content/apps/meta/com.instagram.android.json
+content/device/<manufacturer>/<skin>.json      content/device/google/pixel.json
 ```
 
-The folder name is a lowercase slug (letters, numbers, hyphens). A new publisher
-or manufacturer folder is created the moment you add the first file in it.
+Folder names are lowercase slugs (letters, numbers, hyphens). An app file is named after the `package` it declares. Adding the first file in a new folder creates the folder.
 
-## The easy way: scaffold it
+## Setup
+
+Python 3.9 or newer.
+
+```bash
+pip install --require-hashes -r tools/requirements.txt
+```
+
+## Add a tip
+
+For an app or device not yet in the catalog, scaffold the file:
 
 ```bash
 python3 tools/new_suggestion.py app --publisher meta --package com.whatsapp --name WhatsApp
 python3 tools/new_suggestion.py device --manufacturer samsung --skin oneui
 ```
 
-This creates a correctly-placed file pre-filled with a placeholder suggestion.
-Then fill in the TODOs. Run it with no arguments to be prompted step by step.
+Run it with no arguments to be prompted. For an app already in `content/apps/`, add an entry to its `suggestions` array.
 
-## What a suggestion looks like
+A suggestion looks like this:
 
 ```json
 {
@@ -53,113 +43,71 @@ Then fill in the TODOs. Run it with no arguments to be prompted step by step.
   "audience": ["all"],
   "regions": ["*"],
   "title":     { "en": "Set your account to private" },
-  "why":       { "en": "What happens when it's on vs off, and why it matters." },
+  "why":       { "en": "What the setting does when on versus off, and what data it affects." },
   "tradeoffs": { "en": "What you give up, if anything." },
   "steps":     { "en": ["Step 1", "Step 2"] },
   "settingsIntent": "android.settings.PRIVACY_SETTINGS",
   "media": { "type": "webp", "src": "com.instagram.android/ig-private-account.webp",
-             "caption": { "en": "…" } },
-  "reference": "https://official-source-if-any"
+             "sha256": "<64 hex characters>", "caption": { "en": "…" } },
+  "reference": "https://official-help-page"
 }
 ```
 
-The catalog is **English only**. Text fields are still objects keyed by language
-so that adding one later is a schema change rather than a rewrite of every file;
-the schema refuses any key other than `en` today.
+Text fields are objects keyed by language. The catalog is English only and the schema accepts no key other than `en`.
 
-### Field guide
+### Fields
 
-Every suggestion carries **two identifiers**, and the difference matters:
+| Field | Rule |
+|---|---|
+| `uuid` | Permanent identity, unique across the whole catalog. The app records completion by it. Never change or reuse one. `new_suggestion.py` generates it; by hand: `python3 -c "import uuid; print(uuid.uuid4())"`. |
+| `id` | Readable label, unique within its file. Lowercase letters, numbers, hyphens. Rename freely. |
+| `impact` | `high`, `medium` or `low`. Weighted 3, 2, 1 in the app's completion score. |
+| `category` | One of `advertising`, `account-visibility`, `activity-visibility`, `location`, `data-sharing`, `permissions`, `telemetry`, `parental`. The list must match `Category` in the app's `Submission.kt`; the app repository's CI compares them. |
+| `audience` | `["all"]`, `["parental"]`, or both. `parental` shows only when the phone is set up for a child. |
+| `regions` | `["*"]` for everywhere, or ISO country codes such as `["DE", "FR"]`. |
+| `title`, `why`, `tradeoffs`, `steps` | Required. `steps` is what the person taps, in order, in the words the app's own screens use. |
+| `settingsIntent` | Optional. An Android settings action matching `^android\.settings\.[A-Z_]+$` that opens the relevant screen. |
+| `media` | Optional. A visual guide; see below. |
+| `reference` | Optional. An `https` link to the vendor's own help page. |
 
-- **uuid** — the permanent identity. The app uses it to remember which
-  suggestions a person has ticked off, so **never change or reuse one**:
-  changing it silently un-ticks that suggestion for everyone. `new_suggestion.py`
-  generates one for you, and the app proposes one on each submission. Writing a
-  file by hand? `python3 -c "import uuid; print(uuid.uuid4())"`. CI blocks any
-  pull request that changes or removes a published uuid — if you see that check
-  fail, you have probably edited one by accident. Restore it and rename the `id`
-  instead.
-- **id** — a human-readable label, unique within its own file. It exists purely
-  to make diffs and reviews readable, and is **safe to rename** whenever a
-  clearer name comes along. Lowercase letters, numbers and hyphens.
+App files also carry `package`, `appName`, optionally `publisher`, and optionally `icon` (`.webp` or `.png`, at most 100 KB, committed under `media/`). The app does not read `icon` today. App logos are trademarks of their owners and are not covered by the content licence.
 
-The rest:
+Device files carry `target.manufacturer` and optionally `target.osMin` and `target.osMax`, the Android API levels between which the setting exists.
 
-- **impact** — `high`, `medium` or `low`. It drives the privacy score, so be
-  honest.
-- **category** — short grouping label (e.g. `advertising`, `account-visibility`,
-  `parental`).
-- **audience** — `["all"]` for everyone, `["parental"]` to show only in child-user
-  mode, or both.
-- **regions** — `["*"]` for everywhere, or ISO codes like `["EU"]` or
-  `["DE","FR"]` when a setting is region-specific.
-- **title / why / tradeoffs / steps** — the text people read.
-- **settingsIntent** — *(device suggestions only, optional)* an Android settings
-  action to deep-link to the right screen. Only add one if you know it opens the
-  correct place.
-- **media** — *(optional)* a visual guide, see below.
-- **reference** — *(optional)* a link to an official help page backing the steps.
+### Writing the text
 
-### App-level fields (top of an app file)
+Verify the steps against the current version of the app or OS. `why` says what data the setting affects when on versus off. `tradeoffs` says what the person gives up. Keep steps short and in order.
 
-- **package** — the app's package id. The filename must be `<package>.json`.
-- **appName**, **publisher** — display names.
-- **icon** — *(optional)* a small logo (`.webp`/`.png`, ≤ 100 KB) used only when
-  showing the app in search before it is installed. Installed apps use the icon
-  Android already provides, so a logo is usually unnecessary. App logos are
-  trademarks of their owners — only add one where such identifying use is
-  appropriate; it is **not** covered by the content licence.
+## Visual guides
 
-### Writing good suggestions
+A guide is an animated WebP under `media/<package-id or device slug>/<suggestion-id>.webp`. Limits, all enforced by CI and by the app: at most 2 MB, longest edge at most 1440 px, two or more animation frames. Record with the phone's screen recorder on a profile with no personal information, convert at about 480 px wide and 12 fps, looping, then record the hash in the suggestion:
 
-- Verify the steps against the **current version** of the app or OS. UIs change.
-- Explain the *why* in plain language: what data the setting affects when on
-  versus off.
-- Say what changes, not why someone should feel bad. The app names a problem and
-  hands over a fix; it does not trade on unease.
-- Be honest about trade-offs so people can make an informed choice.
-- Keep steps short and in order, in the words the app itself uses.
+```bash
+shasum -a 256 media/com.instagram.android/ig-private-account.webp
+```
 
-## Visual guides (media)
+`src` is relative to `media/` and does not start with `media/`. Open the converted file before committing; some encoders collapse low-motion footage into a single frame.
 
-Optional but great. Rules:
-
-- Format: **animated WebP**, and nothing else. Roughly 480px wide, 12 fps, under
-  2 MB.
-- Record with the phone's own screen recorder, then convert with any tool that
-  produces animated WebP. See [media/README.md](media/README.md) for the settings
-  and the naming convention.
-- Record on a **clean test profile with no personal information visible** — no
-  real names, contacts or photos. Nothing is redacted automatically, and a guide
-  is published permanently.
-- CI checks four things: the file is committed, it is ≤ 2 MB, its `sha256`
-  matches the one in the suggestion, and it has more than one animation frame.
+Details are in [media/README.md](media/README.md).
 
 ## Before you open a pull request
 
-1. Validate locally:
+```bash
+git fetch origin
+python3 tools/validate_content.py
+python3 tools/check_uuid_stability.py --base origin/main
+```
 
-   ```bash
-   pip install -r tools/requirements.txt
-   python3 tools/validate_content.py
-   ```
+Expect `✓ N content file(s) valid.` and a uuid check that passes. The validator checks the schema, folder layout, filenames, identifier uniqueness, guide and icon constraints, and the size limits the app enforces. The uuid check fails when a published `uuid` is missing from your branch; restore it and rename the `id` instead. A deliberate removal is recorded in `content/retired.json` with the uuid, id, reason and date, which the check allows.
 
-   **Python 3.9 or newer.** That is the floor because it is what macOS shipped
-   for years, and the tools are written to stay inside it — CI runs a newer
-   version, so anything relying on newer syntax would pass there and fail for
-   you, which is the wrong way round for a check whose whole job is to run
-   before you push. If one of these scripts fails with a `TypeError` about
-   annotations or an unfamiliar syntax error, that is a bug here, not a reason
-   to upgrade. Please report it.
+Do not edit `content/index.json` and do not run `build_and_sign_manifest.py`. CI generates and signs the manifest on merge, and rejects a change that touches it.
 
-2. Do **not** edit `content/index.json`. It is generated and signed
-   automatically on merge, and editing it by hand only guarantees a conflict.
-3. Open the pull request and fill in the template. CI validates the schema,
-   folder structure, uuid stability and the media caps. A maintainer reviews and
-   merges.
+Commit as `feat(content): add <what> for <app>` or `fix(content): correct <what>`, then open the pull request and fill in the template.
 
-## Licensing of contributions
+## Adding a new app
 
-By contributing suggestion text and guide media you agree to license them under
-**CC-BY-SA 4.0**. The app's code, in the other repository, is under **GPLv3**.
-App names and logos remain the trademarks of their respective owners.
+The tip is reachable through "+ Add an app" in the scan screen as soon as it is published. Automatic detection of an installed app depends on the `<queries>` list compiled into the APK, so it starts with the next app release. The app repository's CI checks daily that every catalogued package is listed.
+
+## Licence
+
+Suggestion text and guide media are contributed under CC BY-SA 4.0. App names and logos remain the trademarks of their owners.

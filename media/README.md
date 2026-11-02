@@ -1,82 +1,44 @@
-# Media (visual guides)
+# Visual guides
 
-Optional short clips showing a suggestion's steps being carried out.
-
-## Format
-
-Animated WebP, and nothing else. MP4 would mean shipping a video player for
-clips that are silent, ten seconds long and want to loop; GIF is worse than
-WebP at every part of this.
-
-## Recording
-
-Use the phone's own screen recorder — on Android it's a Quick Settings tile.
-That gives a clean portrait clip of just the screen, with nothing else in frame
-and nothing to crop afterwards.
-
-Keep it to the one setting being changed. Under twenty seconds is the target;
-the app has no way to scrub through a longer clip.
-
-## Converting
-
-Any tool that produces an animated WebP will do. Aim for:
-
-| | |
-|---|---|
-| Width | 480 px, height following the original proportions |
-| Frame rate | 12 fps |
-| Quality | around 80 |
-| Loop | forever |
-| Size | under 2 MB |
-
-Then take the fingerprint, which the suggestion has to declare:
-
-```bash
-shasum -a 256 media/com.instagram.android/ig-private-account.webp
-```
-
-**Check the result actually animates before committing it.** Some encoders
-collapse low-motion footage — which a settings walkthrough is — into a single
-still frame that still carries a `.webp` extension. CI catches this, but it is
-quicker to notice by opening the file.
+A guide is an optional short clip of a suggestion's steps being carried out. Format is animated WebP only.
 
 ## Naming
 
-Directory is the app's package id, or the device slug for device files.
-Filename is the suggestion's `id`.
+Directory is the app's package id, or the device slug for device files. Filename is the suggestion's `id`.
 
 ```
 media/com.instagram.android/ig-private-account.webp
 media/pixel/delete-advertising-id.webp
 ```
 
-A suggestion's `media.src` is that path relative to this folder, so the first
-one is referenced as `com.instagram.android/ig-private-account.webp`.
+The suggestion's `media.src` is the path relative to this folder: `com.instagram.android/ig-private-account.webp`.
 
-## What CI enforces
+## Recording and converting
 
-1. The file named by `src` is committed here.
-2. It is at most **2 MB**.
-3. Its **`sha256` matches** the one recorded in the suggestion. The app checks
-   the same hash after downloading, before the bytes reach an image decoder —
-   guides are fetched separately from the signed catalog, so this is what keeps
-   them inside the chain of trust.
-4. It has **two or more animation frames**.
+Record with the phone's own screen recorder (a Quick Settings tile on Android), on a profile that carries no personal information, with notifications off. Keep the clip to the one setting, under twenty seconds. Watch the result before committing: names, avatars, message previews and the status bar are the usual leaks, nothing is redacted automatically, and a guide is published permanently.
 
-## No personal information
+Convert with any tool that produces animated WebP, at about 480 px wide, 12 fps, quality around 80, looping. Open the converted file; some encoders collapse low-motion footage into a single frame.
 
-Record on a throwaway account, with notifications off, on a profile carrying
-nothing personal. Then look at the result before committing: names, avatars,
-message previews and the status bar are the usual leaks. None of it is detected
-or redacted automatically, and a guide is published permanently.
+Then take the hash and put it in the suggestion's `media.sha256`:
+
+```bash
+shasum -a 256 media/com.instagram.android/ig-private-account.webp
+```
+
+## Limits
+
+Enforced by `tools/validate_content.py` in CI and by the app at download time.
+
+| Limit | Value |
+|---|---|
+| File size | at most 2 MB |
+| Longest edge | at most 1440 px |
+| Frames | two or more |
+| Hash | `media.sha256` equals the file's SHA-256 |
+| Existence | the file named by `src` is committed |
+
+The app hashes every downloaded guide against `media.sha256` before decoding it. Guides are fetched separately from the signed manifest; the hash inside the signed suggestion is what ties them to it.
 
 ## App icons
 
-Installed apps show the icon Android already provides, so a bundled logo is
-usually unnecessary. An optional catalog logo (an app file's `icon` field) is
-used only when showing an app in search before it is installed: `.webp` or
-`.png`, at most 100 KB. App logos are trademarks of their owners and are not
-covered by the content licence — see
-[LICENSE-CONTENT.md](../LICENSE-CONTENT.md).
-
-See [CONTRIBUTING.md](../CONTRIBUTING.md) for full guidelines.
+An app file's optional `icon` field names a `.webp` or `.png` under `media/` of at most 100 KB. The app does not read it today; installed apps show the icon Android provides. App logos are trademarks of their owners and are not covered by [LICENSE-CONTENT.md](../LICENSE-CONTENT.md).
