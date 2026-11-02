@@ -1,6 +1,6 @@
 {
-  "contentVersion": 22,
-  "generatedAt": "2026-08-23T20:05:35Z",
+  "contentVersion": 23,
+  "generatedAt": "2026-11-02T17:54:38Z",
   "files": [
     {
       "path": "apps/bytedance/com.zhiliaoapp.musically.json",
@@ -23,5 +23,5 @@
       "sha256": "f929d97170a31e794dc2afa60d3ae106a0fdca9b3f932fe2dcb74aa4c0705dd4"
     }
   ],
-  "signature": "ed25519:Cnq/1ob2kUWZgjA9Ut9tqKRBV1yFCT1wTQyfhC9uj0pXzOHQ7CCouyROrEC0eDOfHupj+VXMzmClHxJI6oqoAg=="
+  "signature": "ed25519:whNZHljVL5k7CiurtyJWEmb6nCp8BIgELorFkUaCT0TWLCbkZmsUCAdahR+n5yalR6rnNf0b9x5vQl7jVFJPBg=="
 }
